@@ -1,0 +1,53 @@
+# Demostración aislada de sistema_dos.
+# La red "aislada" es interna: los contenedores no tienen salida a internet.
+# El sensor comparte la pila de red de la víctima, así ve el tráfico que le llega,
+# igual que un puerto espejo. Solo se reproducen capturas ya grabadas.
+name: sistema-dos-demo
+
+networks:
+  aislada:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+services:
+  victima:
+    image: nginx:alpine
+    networks:
+      aislada:
+        ipv4_address: 172.28.0.10
+
+  sensor:
+    build:
+      context: ..
+      dockerfile: demo/sensor/Dockerfile
+    network_mode: "service:victima"
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+    environment:
+      SENSOR_IFACE: eth0
+      SENSOR_WINDOW: "1.0"
+    volumes:
+      - ./logs:/var/log/sensor
+    depends_on:
+      - victima
+
+  reproductor:
+    build:
+      context: ..
+      dockerfile: demo/reproductor/Dockerfile
+    networks:
+      - aislada
+    cap_add:
+      - NET_RAW
+    environment:
+      VICTIMA_IP: 172.28.0.10
+      PCAP: /capturas/demo.pcap
+      MAX_PACKETS: "200000"
+      SPEED: "60"
+    volumes:
+      - ./capturas:/capturas:ro
+    depends_on:
+      - victima
