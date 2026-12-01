@@ -22,6 +22,7 @@ from scapy.all import IP, TCP, UDP, AsyncSniffer
 
 sys.path.insert(0, "/app")
 import risk  # noqa: E402
+import detector  # noqa: E402
 
 IFACE = os.environ.get("SENSOR_IFACE", "eth0")
 WINDOW = float(os.environ.get("SENSOR_WINDOW", "1.0"))
@@ -29,6 +30,7 @@ LOG_PATH = "/var/log/sensor/alertas.log"
 
 _lock = threading.Lock()
 _buffer: list[tuple] = []  # (src, proto, sport, length, syn, ack)
+_windows_seen = [0]
 
 
 def on_packet(pkt) -> None:
@@ -97,13 +99,31 @@ def main() -> None:
             continue
         window_end = time.time()
         feats = window_features(rows, WINDOW)
+        hora = time.strftime("%H:%M:%S", time.localtime(window_end))
+
+        flagged = detector.flag_sources(feats)
         res = risk.assess(feats)
-        if res.level in ("Elevado", "Crítico"):
-            top = ", ".join(res.top_sources["source_ip"].astype(str).head(3)) if res.top_sources is not None and not res.top_sources.empty else "n/d"
+        if not flagged.empty or res.level in ("Elevado", "Crítico"):
+            if not flagged.empty:
+                nivel = "Crítico"
+                pct = 100.0 * len(flagged) / len(feats)
+                top = ", ".join(flagged["source_ip"].astype(str).head(3))
+            else:
+                nivel = res.level
+                pct = res.pct_outliers
+                top = ", ".join(res.top_sources["source_ip"].astype(str).head(3)) if res.top_sources is not None and not res.top_sources.empty else "n/d"
             log_alert(
-                f"{time.strftime('%H:%M:%S', time.localtime(window_end))} ALERTA nivel={res.level} "
-                f"atipicos={res.pct_outliers:.1f}% origenes={top} "
+                f"{hora} ALERTA nivel={nivel} atipicos={pct:.1f}% origenes={top} "
                 f"paquetes_ventana={len(rows)}"
+            )
+
+        # Línea de estado cada diez ventanas, para calibrar la regla.
+        stats = detector.window_stats(feats)
+        _windows_seen[0] += 1
+        if _windows_seen[0] % 10 == 0:
+            log_alert(
+                f"[sensor] {hora} ventana: orígenes={stats['origenes']} "
+                f"pps_max={stats['pps_max']:.0f} mediana={stats['mediana']:.1f}"
             )
 
 

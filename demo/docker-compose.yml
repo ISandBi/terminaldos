@@ -46,7 +46,7 @@ services:
       VICTIMA_IP: 172.28.0.10
       PCAP: /capturas/demo.pcap
       MAX_PACKETS: "250000"
-      SPEED: "60"
+      SPEED: "1"
     volumes:
       - ./capturas:/capturas:ro
     depends_on:
