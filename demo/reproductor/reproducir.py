@@ -91,6 +91,9 @@ def main() -> None:
     path = os.environ["PCAP"]
     max_packets = int(os.environ.get("MAX_PACKETS", "250000"))
     speed = float(os.environ.get("SPEED", "1"))
+    # Las capturas de CIC traen registros con descarga/envío agrupados (TSO/GRO) de más
+    # de 1500 bytes; la red no los acepta tal cual, así que se omiten y se cuentan.
+    mtu = int(os.environ.get("MTU", "1500"))
 
     print(f"[reproductor] leyendo {path} (máximo {max_packets} paquetes IPv4)", flush=True)
     sock = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW)
@@ -98,6 +101,7 @@ def main() -> None:
     t0 = None
     wall0 = 0.0
     sent = 0
+    skipped = 0
     for t, frame in iter_pcap(path):
         if sent >= max_packets:
             break
@@ -106,18 +110,25 @@ def main() -> None:
         ip = rewrite_ipv4(frame[14:], victim)
         if ip is None:
             continue
+        if len(ip) > mtu:
+            skipped += 1
+            continue
         if t0 is None:
             t0, wall0 = t, time.monotonic()
         if speed > 0:
             delay = (wall0 + (t - t0) / speed) - time.monotonic()
             if delay > 0.002:
                 time.sleep(delay)
-        sock.sendto(ip, (victim, 0))
+        try:
+            sock.sendto(ip, (victim, 0))
+        except OSError:
+            skipped += 1
+            continue
         sent += 1
         if sent % 25000 == 0:
             print(f"[reproductor] {sent} paquetes enviados", flush=True)
 
-    print(f"[reproductor] terminado: {sent} paquetes enviados a {victim}", flush=True)
+    print(f"[reproductor] terminado: {sent} paquetes enviados a {victim}, {skipped} omitidos", flush=True)
 
 
 if __name__ == "__main__":
