@@ -16,6 +16,8 @@ import socket
 import struct
 import time
 
+VERSION = 2  # sube este número cuando cambie reproducir.py.
+
 ETHERTYPE_IPV4 = b"\x08\x00"
 PROTO_TCP, PROTO_UDP = 6, 17
 
@@ -86,22 +88,42 @@ def iter_pcap(path: str):
             yield sec + usec / 1e6, data
 
 
+def send_canary(victim: str, port: int, count: int = 5) -> None:
+    """Prueba de conectividad con un socket UDP normal, sin IP falsificada.
+    Si el sensor no ve ni esto, el problema es de red (Docker/bridge), no de
+    la reescritura de paquetes. Usa un socket aparte: no requiere NET_RAW."""
+    print(f"[reproductor] enviando {count} paquetes de prueba a {victim}:{port} (conectividad básica)", flush=True)
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        for i in range(count):
+            s.sendto(f"SISTEMA_DOS_CANARY_{i}".encode(), (victim, port))
+            time.sleep(0.2)
+    except OSError as exc:
+        print(f"[reproductor] AVISO: la prueba de conectividad falló: {exc}", flush=True)
+    finally:
+        s.close()
+
+
 def main() -> None:
     victim = os.environ["VICTIMA_IP"]
     path = os.environ["PCAP"]
     max_packets = int(os.environ.get("MAX_PACKETS", "250000"))
     speed = float(os.environ.get("SPEED", "1"))
+    canary_port = int(os.environ.get("CANARY_PORT", "9999"))
     # Las capturas de CIC traen registros con descarga/envío agrupados (TSO/GRO) de más
     # de 1500 bytes; la red no los acepta tal cual, así que se omiten y se cuentan.
     mtu = int(os.environ.get("MTU", "1500"))
 
-    print(f"[reproductor] leyendo {path} (máximo {max_packets} paquetes IPv4)", flush=True)
+    print(f"[reproductor] v{VERSION} leyendo {path} (máximo {max_packets} paquetes IPv4)", flush=True)
+    send_canary(victim, canary_port)
+
     sock = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW)
 
     t0 = None
     wall0 = 0.0
     sent = 0
     skipped = 0
+    first_error: str | None = None
     for t, frame in iter_pcap(path):
         if sent >= max_packets:
             break
@@ -121,14 +143,18 @@ def main() -> None:
                 time.sleep(delay)
         try:
             sock.sendto(ip, (victim, 0))
-        except OSError:
+        except OSError as exc:
             skipped += 1
+            if first_error is None:
+                first_error = str(exc)
+                print(f"[reproductor] AVISO: primer error al enviar: {exc} (se seguirán omitiendo paquetes similares)", flush=True)
             continue
         sent += 1
         if sent % 25000 == 0:
             print(f"[reproductor] {sent} paquetes enviados", flush=True)
 
-    print(f"[reproductor] terminado: {sent} paquetes enviados a {victim}, {skipped} omitidos", flush=True)
+    print(f"[reproductor] terminado: {sent} paquetes enviados a {victim}, {skipped} omitidos"
+          + (f" (primer error: {first_error})" if first_error else ""), flush=True)
 
 
 if __name__ == "__main__":
