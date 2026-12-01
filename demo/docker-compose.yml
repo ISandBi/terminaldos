@@ -45,7 +45,7 @@ services:
     environment:
       VICTIMA_IP: 172.28.0.10
       PCAP: /capturas/demo.pcap
-      MAX_PACKETS: "200000"
+      MAX_PACKETS: "250000"
       SPEED: "60"
     volumes:
       - ./capturas:/capturas:ro

@@ -2,4 +2,5 @@
 __pycache__/
 *.pyc
 data/http_events.csv
-demo/capturas/demo.pcap
+demo/capturas/
+demo/logs/

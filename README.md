@@ -34,9 +34,22 @@ aprendizaje automático. Dos procesos independientes:
   ficticio de solo lectura con límite de solicitudes, para generar tráfico
   HTTP que la pestaña "Servicio API" del dashboard pueda analizar.
 
-No capturan tráfico en vivo, no generan tráfico de ataque y no bloquean
-nada automáticamente: son herramientas de análisis de archivos y
-resultados, no un IDS/IPS.
+El dashboard analiza archivos y resultados; no bloquea nada automáticamente.
+
+## Demostración aislada (carpeta `demo/`)
+
+Además del dashboard, `demo/` contiene una demostración con Docker Compose que
+corre en una red interna sin salida a internet:
+
+- **Víctima:** un servidor nginx dentro de la red aislada.
+- **Sensor:** observa el tráfico que llega a la víctima, calcula las métricas
+  por origen en ventanas de un segundo y registra alertas en
+  `demo/logs/alertas.log`. Solo observa; no bloquea.
+- **Reproductor:** envía dentro de la red una captura PCAP ya grabada de un
+  dataset público (por ejemplo, CIC-IDS2017). No genera tráfico nuevo.
+
+La vista **Sensor en vivo** del dashboard lee ese registro de alertas. Las
+instrucciones paso a paso para Windows están en `demo/README.md`.
 
 ## Ejecución local (Windows, PowerShell)
 
