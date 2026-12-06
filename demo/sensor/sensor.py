@@ -30,7 +30,7 @@ sys.path.insert(0, "/app")
 import risk  # noqa: E402
 import detector  # noqa: E402
 
-VERSION = 3  # sube este número cuando cambie sensor.py; ayuda a confirmar que el contenedor corre el código nuevo.
+VERSION = 4  # sube este número cuando cambie sensor.py; ayuda a confirmar que el contenedor corre el código nuevo.
 
 IFACE = os.environ.get("SENSOR_IFACE", "eth0")
 WINDOW = float(os.environ.get("SENSOR_WINDOW", "1.0"))
@@ -44,11 +44,13 @@ _nonip_count = [0]     # tramas que ni siquiera son IP (diagnóstico)
 _canary_seen = [False]
 
 
-def _try_disable_rp_filter() -> None:
+def _try_disable_rp_filter() -> list[str]:
     """Best-effort: el filtro de ruta inversa puede descartar paquetes con IP
     de origen ajena a la subred del contenedor (los paquetes reproducidos
-    traen IP de origen del dataset, no de la red Docker). Si no hay permiso
-    para escribir, se ignora en silencio."""
+    traen IP de origen del dataset, no de la red Docker). Devuelve la lista de
+    rutas que sí se pudieron escribir, para que main() registre un diagnóstico
+    explícito en vez de fallar en silencio."""
+    ok = []
     for path in (
         "/proc/sys/net/ipv4/conf/all/rp_filter",
         f"/proc/sys/net/ipv4/conf/{IFACE}/rp_filter",
@@ -57,8 +59,10 @@ def _try_disable_rp_filter() -> None:
         try:
             with open(path, "w") as fh:
                 fh.write("0")
+            ok.append(path)
         except OSError:
             pass
+    return ok
 
 
 def on_packet(pkt) -> None:
@@ -124,7 +128,18 @@ def log_alert(line: str) -> None:
 
 
 def main() -> None:
-    _try_disable_rp_filter()
+    rp_ok = _try_disable_rp_filter()
+    expected = 3
+    if len(rp_ok) == expected:
+        log_alert(f"[sensor] rp_filter desactivado en {len(rp_ok)}/{expected} rutas (all, {IFACE}, default).")
+    else:
+        log_alert(
+            f"[sensor] AVISO: rp_filter solo se pudo desactivar en {len(rp_ok)}/{expected} rutas "
+            f"({', '.join(rp_ok) if rp_ok else 'ninguna'}). Si el tráfico reproducido trae IP de "
+            "origen ajena a la subred de Docker, el kernel puede seguir descartándolo como "
+            "'spoofed'. Revisa que el servicio 'sensor' tenga cap_add NET_ADMIN y que "
+            "'docker-compose.yml' incluya el sysctl rp_filter=0 en el servicio con el que comparte red."
+        )
     sniffer = AsyncSniffer(iface=IFACE, prn=on_packet, store=False, promisc=True)
     sniffer.start()
     log_alert(f"[sensor] v{VERSION} capturando en {IFACE}, ventanas de {WINDOW:.1f} s")

@@ -20,10 +20,12 @@ services:
     # Los paquetes reproducidos traen la IP de origen del dataset, no de esta
     # subred. Sin desactivar el filtro de ruta inversa, el kernel los descarta
     # por verse como paquetes "falsificados". El sensor comparte esta red.
+    # Docker solo permite aquí los sysctls genéricos (sin nombre de interfaz);
+    # el ajuste específico de "eth0" lo hace sensor.py desde dentro del
+    # contenedor (necesita CAP_NET_ADMIN, que el servicio sensor ya tiene).
     sysctls:
       - net.ipv4.conf.all.rp_filter=0
       - net.ipv4.conf.default.rp_filter=0
-      - net.ipv4.conf.eth0.rp_filter=0
 
   sensor:
     build:

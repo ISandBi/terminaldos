@@ -27,6 +27,12 @@ El sensor ahora escribe una línea **cada segundo**, haya o no tráfico, para qu
 un sensor silencioso sea visible de inmediato en lugar de parecer que "no pasa
 nada":
 
+- `[sensor] rp_filter desactivado en 3/3 rutas ...` o `[sensor] AVISO: rp_filter
+  solo se pudo desactivar en N/3 rutas` — diagnóstico de arranque. Si no dice
+  3/3, al servicio `sensor` le falta `cap_add: NET_ADMIN` o al servicio con el
+  que comparte red (`victima`) le falta el sysctl `rp_filter=0` en
+  `docker-compose.yml`; sin esto, el tráfico reproducido (que trae IP de
+  origen ajena a la subred de Docker) puede descartarse como "spoofed".
 - `[sensor] vN capturando en eth0, ...` — arranque. El número de versión (`vN`)
   debe coincidir con el de `demo/sensor/sensor.py`; si no coincide, el
   contenedor no se reconstruyó con el código más reciente.
